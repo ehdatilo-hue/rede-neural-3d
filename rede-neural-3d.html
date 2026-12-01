@@ -1,0 +1,676 @@
+<title>Rede Neural 3D</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap">
+<style>
+/* Layout: tela cheia 3D com um painel de laboratório flutuante; visual único, escuro por escolha */
+:root {
+  --bg: #0a0e1a;
+  --panel: rgba(16, 22, 38, 0.86);
+  --line: rgba(140, 160, 210, 0.18);
+  --fg: #e6e9f2;
+  --muted: #8b93ad;
+  --pos: #f2a541;   /* peso / ativação positiva */
+  --neg: #4cc9f0;   /* peso / ativação negativa */
+  --display: "Sora", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--body);
+  overflow: hidden;
+}
+#stage { position: fixed; inset: 0; }
+#stage canvas { display: block; }
+
+.hud-title {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 18px);
+  left: max(16px, env(safe-area-inset-left, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+  display: grid;
+  gap: 4px;
+}
+.hud-title h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(1.25rem, 2.6vw, 1.9rem);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.hud-title p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  max-width: 52ch;
+}
+.formula {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.formula b { color: var(--fg); font-weight: 500; }
+
+.panel {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  width: min(330px, calc(100% - 32px));
+  max-height: calc(100% - 150px);
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  padding: 14px;
+  display: grid;
+  gap: 14px;
+}
+.panel h2 {
+  margin: 0;
+  font-family: var(--body);
+  font-size: 0.7rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.section { display: grid; gap: 8px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+button {
+  font: 500 0.82rem var(--body);
+  color: var(--fg);
+  background: rgba(255,255,255,0.06);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+button:hover { background: rgba(255,255,255,0.12); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--pos); outline-offset: 2px; }
+button.primary { background: var(--pos); color: #1a1205; border-color: transparent; }
+button.primary:hover { filter: brightness(1.08); }
+button.icon { padding: 2px 0; width: 26px; font-family: var(--mono); }
+button:disabled { opacity: 0.35; cursor: default; }
+
+.layers { display: grid; gap: 4px; }
+.layer-row {
+  display: grid;
+  grid-template-columns: 1fr auto 2.2em auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+}
+.layer-row .n { font-family: var(--mono); text-align: center; font-variant-numeric: tabular-nums; }
+
+label.ctl { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 0.84rem; align-items: center; }
+label.ctl input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--pos); }
+label.ctl output { font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 0.84rem; }
+.check input { accent-color: var(--pos); }
+
+.outputs { display: grid; gap: 5px; }
+.out-row {
+  display: grid;
+  grid-template-columns: 4.6em 1fr 3.4em;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.8rem;
+}
+.out-row .bar { height: 8px; background: rgba(255,255,255,0.07); border-radius: 4px; overflow: hidden; }
+.out-row .bar span { display: block; height: 100%; width: 0; background: var(--pos); border-radius: 4px; transition: width 0.4s ease; }
+.out-row.top .bar span { background: linear-gradient(90deg, var(--pos), #ffd48a); }
+.out-row .v { font-family: var(--mono); text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.out-row.top .v, .out-row.top .name { color: var(--fg); }
+
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.76rem; color: var(--muted); }
+.legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+
+.layer-label {
+  position: fixed;
+  transform: translate(-50%, 0);
+  font: 500 0.7rem var(--body);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  white-space: nowrap;
+  pointer-events: none;
+  text-align: center;
+}
+.layer-label span { display: block; font-family: var(--mono); letter-spacing: 0; text-transform: none; opacity: 0.8; }
+.layer-label.active { color: var(--pos); }
+
+#tip {
+  position: fixed;
+  pointer-events: none;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  transform: translate(12px, 12px);
+}
+#tip .mono { font-family: var(--mono); }
+.hint { font-size: 0.74rem; color: var(--muted); margin: 0; }
+
+@media (max-width: 560px) {
+  .hud-title p { display: none; }
+  .panel { max-height: 46%; }
+}
+</style>
+
+<div id="stage" aria-label="Visualização 3D interativa de uma rede neural"></div>
+
+<header class="hud-title">
+  <h1>Rede Neural 3D</h1>
+  <p>Um perceptron multicamadas com pesos aleatórios. Cada pulso é um sinal x·w atravessando uma conexão; os neurônios acendem com a ativação calculada de verdade.</p>
+  <div class="formula"><b>a</b><sup>(l+1)</sup> = tanh(<b>W</b><sup>(l)</sup><b>a</b><sup>(l)</sup> + <b>b</b><sup>(l)</sup>)</div>
+</header>
+
+<div id="labels"></div>
+<div id="tip" hidden></div>
+
+<aside class="panel" aria-label="Controles">
+  <div class="section">
+    <h2>Propagação</h2>
+    <div class="row">
+      <button class="primary" id="btnInput">Nova entrada</button>
+      <button id="btnWeights">Sortear pesos</button>
+    </div>
+    <label class="ctl" for="speed">Velocidade <output id="speedOut">1,0×</output>
+      <input type="range" id="speed" min="0.25" max="3" step="0.25" value="1">
+    </label>
+    <div class="row">
+      <label class="check" for="loop"><input type="checkbox" id="loop" checked> Repetir automaticamente</label>
+      <label class="check" for="rotate"><input type="checkbox" id="rotate" checked> Girar câmera</label>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>Saída (softmax)</h2>
+    <div class="outputs" id="outputs"></div>
+  </div>
+
+  <div class="section">
+    <h2>Arquitetura</h2>
+    <div class="layers" id="layers"></div>
+    <div class="row">
+      <button id="addLayer">+ Camada oculta</button>
+      <button id="removeLayer">− Camada oculta</button>
+    </div>
+  </div>
+
+  <div class="legend">
+    <span><i style="background: var(--pos)"></i>positivo</span>
+    <span><i style="background: var(--neg)"></i>negativo</span>
+  </div>
+  <p class="hint">Arraste para girar, role para aproximar, passe o mouse num neurônio para ver o valor.</p>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(() => {
+  const POS = new THREE.Color('#f2a541');
+  const NEG = new THREE.Color('#4cc9f0');
+  const IDLE = new THREE.Color('#2a3350');
+  const LAYER_GAP = 4.2;
+  const NODE_GAP = 1.15;
+  const MAX_PER_LAYER = 24;
+  const MAX_PULSES = 900;
+
+  const state = {
+    layers: [8, 12, 16, 12, 4],
+    speed: 1,
+    loop: true,
+  };
+
+  // ---------- Matemática da rede ----------
+  let W = [], B = [], acts = [], pre = [];
+  function gauss() {
+    let u = 0, v = 0;
+    while (!u) u = Math.random();
+    while (!v) v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  }
+  function initWeights() {
+    W = []; B = [];
+    const L = state.layers;
+    for (let l = 0; l < L.length - 1; l++) {
+      const scale = 1.6 / Math.sqrt(L[l]);
+      W.push(Array.from({ length: L[l + 1] }, () => Array.from({ length: L[l] }, () => gauss() * scale)));
+      B.push(Array.from({ length: L[l + 1] }, () => gauss() * 0.15));
+    }
+  }
+  function randomInput() {
+    return Array.from({ length: state.layers[0] }, () => +(Math.random() * 2 - 1).toFixed(3));
+  }
+  function forward(input) {
+    acts = [input]; pre = [input];
+    for (let l = 0; l < W.length; l++) {
+      const z = W[l].map((row, j) => row.reduce((s, w, i) => s + w * acts[l][i], B[l][j]));
+      pre.push(z);
+      acts.push(z.map(Math.tanh));
+    }
+  }
+  function softmax(v) {
+    const m = Math.max(...v);
+    const e = v.map(x => Math.exp(x - m));
+    const s = e.reduce((a, b) => a + b, 0);
+    return e.map(x => x / s);
+  }
+
+  // ---------- Cena ----------
+  const stage = document.getElementById('stage');
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setClearColor(0x0a0e1a, 1);
+  stage.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0a0e1a, 0.028);
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = 0.6;
+  controls.minDistance = 6;
+  controls.maxDistance = 60;
+
+  // Poeira de fundo
+  (function stars() {
+    const g = new THREE.BufferGeometry();
+    const n = 600, p = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const r = 30 + Math.random() * 40, t = Math.random() * Math.PI * 2, f = Math.acos(Math.random() * 2 - 1);
+      p[i * 3] = r * Math.sin(f) * Math.cos(t);
+      p[i * 3 + 1] = r * Math.cos(f);
+      p[i * 3 + 2] = r * Math.sin(f) * Math.sin(t);
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x3a4670, size: 0.12, fog: false })));
+  })();
+
+  function glowTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const x = c.getContext('2d');
+    const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(255,255,255,0.6)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+  const GLOW = glowTexture();
+
+  const net = new THREE.Group();
+  scene.add(net);
+
+  let nodes = [];      // nodes[l][i] = { mesh, halo, pos, shown, target }
+  let edgeLines = null, edgeBase = null, edgeIndex = []; // edgeIndex[l] = { start, count }
+  let pulses = null, pulseData = [];
+  const sphereGeo = new THREE.SphereGeometry(0.26, 20, 14);
+
+  function layerPositions(n, x) {
+    const out = [];
+    if (n <= 8) {
+      for (let i = 0; i < n; i++) out.push(new THREE.Vector3(x, (i - (n - 1) / 2) * NODE_GAP, 0));
+    } else {
+      const cols = Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+      for (let i = 0; i < n; i++) {
+        const r = Math.floor(i / cols), c = i % cols;
+        const inRow = r === rows - 1 ? n - r * cols : cols;
+        out.push(new THREE.Vector3(x, ((rows - 1) / 2 - r) * NODE_GAP, (c - (inRow - 1) / 2) * NODE_GAP));
+      }
+    }
+    return out;
+  }
+
+  function disposeNet() {
+    while (net.children.length) {
+      const o = net.children.pop();
+      if (o.geometry && o.geometry !== sphereGeo) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    }
+  }
+
+  function buildNet() {
+    disposeNet();
+    const L = state.layers;
+    const x0 = -((L.length - 1) * LAYER_GAP) / 2;
+    nodes = L.map((n, l) => layerPositions(n, x0 + l * LAYER_GAP).map((pos, i) => {
+      const mesh = new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ color: IDLE.clone() }));
+      mesh.position.copy(pos);
+      mesh.userData = { l, i };
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: GLOW, color: POS.clone(), transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      halo.position.copy(pos);
+      halo.scale.setScalar(1.6);
+      net.add(mesh, halo);
+      return { mesh, halo, pos, shown: 0, target: 0 };
+    }));
+
+    // Conexões
+    const segs = [];
+    edgeIndex = [];
+    for (let l = 0; l < L.length - 1; l++) {
+      const start = segs.length;
+      for (let j = 0; j < L[l + 1]; j++)
+        for (let i = 0; i < L[l]; i++) segs.push([l, i, j]);
+      edgeIndex.push({ start, count: segs.length - start });
+    }
+    const pos = new Float32Array(segs.length * 6);
+    segs.forEach(([l, i, j], k) => {
+      const a = nodes[l][i].pos, b = nodes[l + 1][j].pos;
+      pos.set([a.x, a.y, a.z, b.x, b.y, b.z], k * 6);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(segs.length * 6), 3));
+    edgeLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({
+      vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    edgeLines.userData.segs = segs;
+    net.add(edgeLines);
+
+    // Pulsos
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_PULSES * 3), 3));
+    pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_PULSES * 3), 3));
+    pg.setDrawRange(0, 0);
+    pulses = new THREE.Points(pg, new THREE.PointsMaterial({
+      size: 0.42, map: GLOW, vertexColors: true, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    net.add(pulses);
+
+    frameCamera();
+    buildLabels();
+    renderLayerEditor();
+  }
+
+  function paintEdges(activeLayer) {
+    const segs = edgeLines.userData.segs;
+    const col = edgeLines.geometry.attributes.color.array;
+    const c = new THREE.Color();
+    segs.forEach(([l, i, j], k) => {
+      const w = W[l][j][i];
+      const mag = Math.min(1, Math.abs(w) / 1.2);
+      const boost = l === activeLayer ? 0.55 : 0.16;
+      c.copy(w >= 0 ? POS : NEG).multiplyScalar(0.04 + mag * boost);
+      col.set([c.r, c.g, c.b, c.r, c.g, c.b], k * 6);
+    });
+    edgeLines.geometry.attributes.color.needsUpdate = true;
+  }
+
+  function frameCamera() {
+    const span = (state.layers.length - 1) * LAYER_GAP;
+    const dist = Math.max(14, span * 1.45);
+    camera.position.set(dist * 0.45, dist * 0.28, dist * 0.85);
+    controls.target.set(0, 0, 0);
+    controls.update();
+  }
+
+  // ---------- Rótulos das camadas ----------
+  const labelsEl = document.getElementById('labels');
+  let labelEls = [];
+  function layerName(l) {
+    const L = state.layers.length;
+    if (l === 0) return 'Entrada';
+    if (l === L - 1) return 'Saída';
+    return 'Oculta ' + l;
+  }
+  function buildLabels() {
+    labelsEl.innerHTML = '';
+    labelEls = state.layers.map((n, l) => {
+      const d = document.createElement('div');
+      d.className = 'layer-label';
+      d.innerHTML = `${layerName(l)}<span>${n} neurônios</span>`;
+      labelsEl.appendChild(d);
+      return d;
+    });
+  }
+  const tmpV = new THREE.Vector3();
+  function placeLabels() {
+    const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+    labelEls.forEach((el, l) => {
+      const layer = nodes[l];
+      let minY = Infinity, cx = 0;
+      layer.forEach(n => { minY = Math.min(minY, n.pos.y); cx += n.pos.x; });
+      tmpV.set(cx / layer.length, minY - 0.9, 0).applyMatrix4(net.matrixWorld).project(camera);
+      const vis = tmpV.z < 1;
+      el.hidden = !vis;
+      el.style.left = ((tmpV.x + 1) / 2 * w) + 'px';
+      el.style.top = ((1 - tmpV.y) / 2 * h) + 'px';
+      el.classList.toggle('active', l === anim.phase + 1 && anim.phase < state.layers.length - 1);
+    });
+  }
+
+  // ---------- Animação da propagação ----------
+  const anim = { phase: -1, t: 0, hold: 0 };
+  const PHASE_TIME = 1.1;
+  const HOLD_TIME = 1.8;
+
+  function startCycle(newInput = true) {
+    if (newInput) forward(randomInput());
+    nodes.forEach((layer, l) => layer.forEach((n, i) => { n.target = l === 0 ? acts[0][i] : 0; }));
+    anim.phase = 0; anim.t = 0; anim.hold = 0;
+    spawnPulses(0);
+    paintEdges(0);
+    renderOutputs(null);
+  }
+
+  function spawnPulses(l) {
+    pulseData = [];
+    if (l >= W.length) { pulses.geometry.setDrawRange(0, 0); return; }
+    const cand = [];
+    for (let j = 0; j < W[l].length; j++)
+      for (let i = 0; i < W[l][j].length; i++) {
+        const s = W[l][j][i] * acts[l][i];
+        cand.push({ i, j, s, m: Math.abs(s) });
+      }
+    cand.sort((a, b) => b.m - a.m);
+    const keep = cand.slice(0, Math.min(cand.length, 160)).filter(c => c.m > 0.02);
+    const maxM = keep.length ? keep[0].m : 1;
+    keep.forEach(c => pulseData.push({
+      a: nodes[l][c.i].pos, b: nodes[l + 1][c.j].pos,
+      color: (c.s >= 0 ? POS : NEG).clone().multiplyScalar(0.35 + 0.9 * c.m / maxM),
+      delay: Math.random() * 0.25,
+    }));
+    const col = pulses.geometry.attributes.color.array;
+    pulseData.forEach((p, k) => col.set([p.color.r, p.color.g, p.color.b], k * 3));
+    pulses.geometry.attributes.color.needsUpdate = true;
+    pulses.geometry.setDrawRange(0, pulseData.length);
+  }
+
+  function updatePulses(progress) {
+    const arr = pulses.geometry.attributes.position.array;
+    pulseData.forEach((p, k) => {
+      let t = (progress - p.delay) / (1 - p.delay);
+      t = Math.max(0, Math.min(1, t));
+      const e = t * t * (3 - 2 * t);
+      arr[k * 3] = p.a.x + (p.b.x - p.a.x) * e;
+      arr[k * 3 + 1] = p.a.y + (p.b.y - p.a.y) * e;
+      arr[k * 3 + 2] = p.a.z + (p.b.z - p.a.z) * e;
+    });
+    pulses.geometry.attributes.position.needsUpdate = true;
+  }
+
+  function stepAnim(dt) {
+    const L = state.layers.length;
+    if (anim.phase < 0) return;
+    if (anim.phase < L - 1) {
+      anim.t += dt * state.speed / PHASE_TIME;
+      updatePulses(Math.min(1, anim.t));
+      if (anim.t >= 1) {
+        const l = anim.phase + 1;
+        nodes[l].forEach((n, i) => { n.target = acts[l][i]; });
+        anim.phase++;
+        anim.t = 0;
+        if (anim.phase < L - 1) { spawnPulses(anim.phase); paintEdges(anim.phase); }
+        else { pulses.geometry.setDrawRange(0, 0); paintEdges(-1); renderOutputs(acts[L - 1]); }
+      }
+    } else if (state.loop) {
+      anim.hold += dt * state.speed;
+      if (anim.hold >= HOLD_TIME) startCycle(true);
+    }
+  }
+
+  const cTmp = new THREE.Color();
+  function updateNodes(dt) {
+    const k = 1 - Math.exp(-dt * 7);
+    nodes.forEach(layer => layer.forEach(n => {
+      n.shown += (n.target - n.shown) * k;
+      const a = n.shown, m = Math.min(1, Math.abs(a));
+      cTmp.copy(IDLE).lerp(a >= 0 ? POS : NEG, m);
+      n.mesh.material.color.copy(cTmp);
+      n.mesh.scale.setScalar(0.85 + m * 0.55);
+      n.halo.material.color.copy(a >= 0 ? POS : NEG);
+      n.halo.material.opacity = m * 0.85;
+      n.halo.scale.setScalar(1.0 + m * 1.6);
+    }));
+  }
+
+  // ---------- Painel ----------
+  const outputsEl = document.getElementById('outputs');
+  function className(i) { return 'Classe ' + String.fromCharCode(65 + i); }
+  function renderOutputs(out) {
+    const n = state.layers[state.layers.length - 1];
+    const p = out ? softmax(out) : null;
+    const top = p ? p.indexOf(Math.max(...p)) : -1;
+    outputsEl.innerHTML = Array.from({ length: n }, (_, i) => `
+      <div class="out-row${i === top ? ' top' : ''}">
+        <span class="name">${className(i)}</span>
+        <span class="bar"><span style="width:${p ? (p[i] * 100).toFixed(1) : 0}%"></span></span>
+        <span class="v">${p ? (p[i] * 100).toFixed(1).replace('.', ',') + '%' : '—'}</span>
+      </div>`).join('');
+  }
+
+  const layersEl = document.getElementById('layers');
+  function renderLayerEditor() {
+    layersEl.innerHTML = '';
+    state.layers.forEach((n, l) => {
+      const row = document.createElement('div');
+      row.className = 'layer-row';
+      row.innerHTML = `<span>${layerName(l)}</span>
+        <button class="icon" aria-label="Remover neurônio de ${layerName(l)}" ${n <= 1 ? 'disabled' : ''}>−</button>
+        <span class="n">${n}</span>
+        <button class="icon" aria-label="Adicionar neurônio a ${layerName(l)}" ${n >= MAX_PER_LAYER ? 'disabled' : ''}>+</button>`;
+      const [minus, plus] = row.querySelectorAll('button');
+      minus.onclick = () => changeLayer(l, -1);
+      plus.onclick = () => changeLayer(l, +1);
+      layersEl.appendChild(row);
+    });
+    document.getElementById('addLayer').disabled = state.layers.length >= 7;
+    document.getElementById('removeLayer').disabled = state.layers.length <= 2;
+  }
+  function rebuild() {
+    initWeights();
+    buildNet();
+    startCycle(true);
+  }
+  function changeLayer(l, d) {
+    state.layers[l] = Math.max(1, Math.min(MAX_PER_LAYER, state.layers[l] + d));
+    rebuild();
+  }
+  document.getElementById('addLayer').onclick = () => {
+    const L = state.layers;
+    if (L.length >= 7) return;
+    L.splice(L.length - 1, 0, L.length > 2 ? L[L.length - 2] : 10);
+    rebuild();
+  };
+  document.getElementById('removeLayer').onclick = () => {
+    if (state.layers.length <= 2) return;
+    state.layers.splice(state.layers.length - 2, 1);
+    rebuild();
+  };
+  document.getElementById('btnInput').onclick = () => startCycle(true);
+  document.getElementById('btnWeights').onclick = () => { initWeights(); startCycle(true); };
+  const speedEl = document.getElementById('speed'), speedOut = document.getElementById('speedOut');
+  speedEl.oninput = () => {
+    state.speed = +speedEl.value;
+    speedOut.textContent = state.speed.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + '×';
+  };
+  document.getElementById('loop').onchange = e => {
+    state.loop = e.target.checked;
+    if (state.loop && anim.phase >= state.layers.length - 1) anim.hold = 0;
+  };
+  const rotateEl = document.getElementById('rotate');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) { rotateEl.checked = false; controls.autoRotate = false; }
+  rotateEl.onchange = e => { controls.autoRotate = e.target.checked; };
+
+  // ---------- Hover ----------
+  const ray = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
+  const tip = document.getElementById('tip');
+  let hoverXY = null;
+  renderer.domElement.addEventListener('pointermove', e => {
+    const r = renderer.domElement.getBoundingClientRect();
+    mouse.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+    mouse.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+    hoverXY = [e.clientX, e.clientY];
+  });
+  renderer.domElement.addEventListener('pointerleave', () => { hoverXY = null; tip.hidden = true; });
+  function updateHover() {
+    if (!hoverXY) return;
+    ray.setFromCamera(mouse, camera);
+    const hit = ray.intersectObjects(nodes.flat().map(n => n.mesh))[0];
+    if (!hit) { tip.hidden = true; renderer.domElement.style.cursor = ''; return; }
+    const { l, i } = hit.object.userData;
+    const n = nodes[l][i];
+    const fmt = v => (v >= 0 ? '+' : '') + v.toFixed(3).replace('.', ',');
+    const computed = l === 0 || anim.phase >= l;
+    tip.innerHTML = `<strong>${layerName(l)} · neurônio ${i + 1}</strong><br>` +
+      (computed
+        ? (l > 0 ? `z = <span class="mono">${fmt(pre[l][i])}</span><br>` : '') +
+          `a = <span class="mono">${fmt(acts[l][i])}</span>`
+        : 'aguardando o sinal…');
+    tip.style.left = hoverXY[0] + 'px';
+    tip.style.top = hoverXY[1] + 'px';
+    tip.hidden = false;
+    renderer.domElement.style.cursor = 'pointer';
+  }
+
+  // ---------- Loop ----------
+  function resize() {
+    const w = stage.clientWidth, h = stage.clientHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+
+  const clock = new THREE.Clock();
+  function tick() {
+    const dt = Math.min(0.05, clock.getDelta());
+    stepAnim(dt);
+    updateNodes(dt);
+    controls.update();
+    renderer.render(scene, camera);
+    placeLabels();
+    updateHover();
+    requestAnimationFrame(tick);
+  }
+
+  resize();
+  initWeights();
+  buildNet();
+  startCycle(true);
+  tick();
+})();
+</script>
